@@ -214,7 +214,7 @@ class ImageSample:
         sigma_large: float = 2.0,
         threshold: int = 8,
     ) -> "ImageSample":
-        """Return a binary edge map from the absolute difference of two blurs."""
+        """Return a light-background map with dark Difference of Gaussians edges."""
         for name, sigma in (("sigma_small", sigma_small), ("sigma_large", sigma_large)):
             if (
                 not isinstance(sigma, Real)
@@ -243,7 +243,12 @@ class ImageSample:
         _, edges = cv2.threshold(
             difference, int(threshold), 255, cv2.THRESH_BINARY
         )
-        return ImageSample(edges, label=self.label, source=self.source)
+        inverted_edges = cv2.bitwise_not(edges)
+        return ImageSample(
+            inverted_edges,
+            label=self.label,
+            source=self.source,
+        )
 
     def crop(self, box: Tuple[int, int, int, int]) -> "ImageSample":
         """Return a cropped copy for the (left, top, right, bottom) box."""

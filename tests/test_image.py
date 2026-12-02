@@ -113,7 +113,8 @@ class ImageSampleTests(unittest.TestCase):
 
         self.assertEqual(edges.shape, (32, 32))
         self.assertEqual(edges.label, "Gavilea")
-        self.assertGreater(np.count_nonzero(edges.pixels), 0)
+        self.assertEqual(int(edges.pixels[0, 0]), 255)
+        self.assertGreater(np.count_nonzero(edges.pixels == 0), 0)
         self.assertTrue(set(np.unique(edges.pixels)).issubset({0, 255}))
 
     def test_difference_of_gaussians_rejects_invalid_parameters(self):

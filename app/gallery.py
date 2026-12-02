@@ -1,6 +1,7 @@
 import math
 from pathlib import Path
-from typing import Dict, List
+from numbers import Integral
+from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -13,6 +14,7 @@ IMAGE_ROOT = Path(__file__).resolve().parents[1] / "images"
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 THUMBNAIL_MAX_SIDE = 640
 COLOR_ANALYSIS_MAX_SIDE = 128
+COLOR_COMPARISON_ANALYSIS_MAX_SIDE = 48
 GALLERY_PAGE_SIZES = [4, 8, 12]
 
 
@@ -42,6 +44,18 @@ def discover_images(root: str) -> Dict[str, List[str]]:
     return images_by_class
 
 
+def interleave_class_images(
+    images_by_class: Dict[str, List[str]], classes: List[str]
+) -> List[Tuple[str, str]]:
+    image_count = max((len(images_by_class[label]) for label in classes), default=0)
+    return [
+        (label, images_by_class[label][index])
+        for index in range(image_count)
+        for label in classes
+        if index < len(images_by_class[label])
+    ]
+
+
 @st.cache_data(max_entries=48, show_spinner=False)
 def load_gallery_image(path: str, label: str):
     """Load a preview, its six-color quantization, and its displayed palette."""
@@ -65,6 +79,33 @@ def load_gallery_image(path: str, label: str):
     )
 
 
+@st.cache_data(max_entries=2048, show_spinner=False)
+def load_palette_data(
+    path: str,
+    label: str,
+    rgb_ranges: Optional[Tuple[Tuple[int, int], ...]] = None,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Load only the dominant colors and pixel shares for an image."""
+    pixels = load_color_analysis_pixels(path, label)
+    if rgb_ranges is None:
+        return ImageSample(pixels).dominant_colors(
+            clusters=6,
+            max_side=COLOR_COMPARISON_ANALYSIS_MAX_SIDE,
+        )
+
+    _, mask = apply_rgb_filter(pixels, rgb_ranges)
+    return dominant_colors_for_mask(pixels, mask)
+
+
+@st.cache_data(max_entries=2048, show_spinner=False)
+def load_color_analysis_pixels(path: str, label: str) -> np.ndarray:
+    """Load a small cached RGB sample for fast palette comparisons."""
+    image = ImageSample.load(path, label=label)
+    return resize_to_max_side(
+        image, COLOR_COMPARISON_ANALYSIS_MAX_SIDE
+    ).pixels
+
+
 @st.cache_data(max_entries=48, show_spinner=False)
 def load_canny_edges(path: str, label: str, lower_threshold: int, upper_threshold: int):
     """Load and cache the Canny edge map for a gallery thumbnail."""
@@ -81,16 +122,45 @@ def load_dog_edges(path: str, label: str, threshold: int):
     image = make_thumbnail(ImageSample.load(path, label=label))
     return fit_square_canvas(
         image.difference_of_gaussians(threshold=threshold).pixels,
-        background=0,
+        background=255,
+    )
+
+
+@st.cache_data(max_entries=48, show_spinner=False)
+def load_filtered_gallery_image(
+    path: str,
+    label: str,
+    rgb_ranges: Tuple[Tuple[int, int], ...],
+):
+    """Load a K-means preview and palette using only matching RGB pixels."""
+    image = make_thumbnail(ImageSample.load(path, label=label))
+    masked_pixels, mask = apply_rgb_filter(image.pixels, rgb_ranges)
+    analysis_pixels = load_color_analysis_pixels(path, label)
+    _, analysis_mask = apply_rgb_filter(analysis_pixels, rgb_ranges)
+    colors, percentages = dominant_colors_for_mask(
+        analysis_pixels, analysis_mask
+    )
+    quantized = quantize_matching_pixels(image.pixels, mask, colors)
+    return (
+        fit_square_canvas(masked_pixels),
+        fit_square_canvas(quantized),
+        colors,
+        percentages,
     )
 
 
 def make_thumbnail(image: ImageSample) -> ImageSample:
+    return resize_to_max_side(image, THUMBNAIL_MAX_SIDE)
+
+
+def resize_to_max_side(image: ImageSample, max_side: int) -> ImageSample:
+    if not isinstance(max_side, Integral) or isinstance(max_side, bool) or max_side < 1:
+        raise ValueError("max_side must be a positive integer")
     longest_side = max(image.width, image.height)
-    if longest_side <= THUMBNAIL_MAX_SIDE:
+    if longest_side <= max_side:
         return image
 
-    scale = THUMBNAIL_MAX_SIDE / float(longest_side)
+    scale = max_side / float(longest_side)
     size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
     return image.resize(size)
 
@@ -128,11 +198,201 @@ def fit_square_canvas(pixels: np.ndarray, background: int = 28) -> np.ndarray:
     return canvas
 
 
+def apply_rgb_filter(
+    pixels: np.ndarray,
+    rgb_ranges: Tuple[Tuple[int, int], ...],
+    background: int = 28,
+) -> Tuple[np.ndarray, np.ndarray]:
+    if (
+        not isinstance(pixels, np.ndarray)
+        or pixels.dtype != np.uint8
+        or pixels.ndim != 3
+        or pixels.shape[2] != 3
+    ):
+        raise ValueError("pixels must be an RGB uint8 image")
+    if len(rgb_ranges) != 3:
+        raise ValueError("rgb_ranges must contain R, G, and B ranges")
+    if (
+        not isinstance(background, Integral)
+        or isinstance(background, bool)
+        or not 0 <= background <= 255
+    ):
+        raise ValueError("background must be an integer from 0 to 255")
+
+    mask = np.ones(pixels.shape[:2], dtype=bool)
+    for channel, bounds in enumerate(rgb_ranges):
+        if (
+            len(bounds) != 2
+            or any(
+                not isinstance(value, Integral)
+                or isinstance(value, bool)
+                or not 0 <= value <= 255
+                for value in bounds
+            )
+        ):
+            raise ValueError("each RGB range must contain two values from 0 to 255")
+        lower, upper = bounds
+        if lower > upper:
+            raise ValueError("RGB range minimum must not exceed its maximum")
+        mask &= (pixels[:, :, channel] >= lower) & (pixels[:, :, channel] <= upper)
+
+    filtered = np.full_like(pixels, int(background))
+    filtered[mask] = pixels[mask]
+    return filtered, mask
+
+
+def dominant_colors_for_mask(
+    pixels: np.ndarray, mask: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray]:
+    if pixels.ndim != 3 or pixels.shape[2] != 3 or mask.shape != pixels.shape[:2]:
+        raise ValueError("mask must match the RGB image dimensions")
+    selected_pixels = pixels[mask]
+    if selected_pixels.size == 0:
+        raise ValueError("RGB filter matched no pixels in this image")
+
+    selected_image = ImageSample(selected_pixels.reshape(1, -1, 3))
+    return selected_image.dominant_colors(
+        clusters=6,
+        max_side=max(1, selected_pixels.shape[0]),
+    )
+
+
+def quantize_matching_pixels(
+    pixels: np.ndarray,
+    mask: np.ndarray,
+    colors: np.ndarray,
+    background: int = 28,
+) -> np.ndarray:
+    if pixels.ndim != 3 or pixels.shape[2] != 3 or mask.shape != pixels.shape[:2]:
+        raise ValueError("mask must match the RGB image dimensions")
+    if colors.ndim != 2 or colors.shape[1] != 3 or len(colors) == 0:
+        raise ValueError("colors must be a non-empty array of RGB colors")
+
+    selected_pixels = pixels[mask].astype(np.float32)
+    if selected_pixels.size == 0:
+        raise ValueError("RGB filter matched no pixels in this image")
+
+    centers = colors.astype(np.float32)
+    distances = (
+        np.sum(selected_pixels * selected_pixels, axis=1, keepdims=True)
+        - 2.0 * np.matmul(selected_pixels, centers.T)
+        + np.sum(centers * centers, axis=1)
+    )
+    quantized = np.full_like(pixels, background)
+    quantized[mask] = colors[np.argmin(distances, axis=1)]
+    return quantized
+
+
 def create_palette_strip(colors: np.ndarray) -> np.ndarray:
     strip = np.empty((24, len(colors) * 40, 3), dtype=np.uint8)
     for index, color in enumerate(colors):
         strip[:, index * 40 : (index + 1) * 40] = color
     return strip
+
+
+def create_palette_composition(
+    colors: np.ndarray,
+    percentages: np.ndarray,
+    width: int = 960,
+    height: int = 36,
+) -> np.ndarray:
+    if colors.ndim != 2 or colors.shape[1] != 3 or len(colors) == 0:
+        raise ValueError("colors must be a non-empty array of RGB colors")
+    if percentages.ndim != 1 or len(percentages) != len(colors):
+        raise ValueError("percentages must contain one value per color")
+    if (
+        not np.isfinite(percentages).all()
+        or np.any(percentages < 0)
+        or percentages.sum() <= 0
+    ):
+        raise ValueError("percentages must be finite, non-negative, and non-zero")
+    if width <= 0 or height <= 0:
+        raise ValueError("width and height must be positive")
+
+    boundaries = np.rint(np.cumsum(percentages) / percentages.sum() * width).astype(
+        int
+    )
+    strip = np.empty((height, width, 3), dtype=np.uint8)
+    start = 0
+    for color, end in zip(colors, boundaries):
+        strip[:, start:end] = color
+        start = end
+    return strip
+
+
+def create_palette_wall(
+    palettes: List[Tuple[str, str, np.ndarray, np.ndarray]],
+    width: int = 1200,
+    label_width: int = 400,
+    row_height: int = 22,
+) -> np.ndarray:
+    if width <= label_width or label_width <= 0 or row_height < 6:
+        raise ValueError("palette wall dimensions are too small")
+
+    species_groups = []
+    for species, _, _, _ in palettes:
+        if not species_groups or species_groups[-1] != species:
+            species_groups.append(species)
+    wall = np.full(
+        ((len(palettes) + len(species_groups)) * row_height, width, 3),
+        28,
+        dtype=np.uint8,
+    )
+    bar_width = width - label_width
+    bar_height = row_height - 4
+    row_index = 0
+    current_species = None
+    for species, observation, colors, percentages in palettes:
+        if species != current_species:
+            top = row_index * row_height
+            wall[top : top + row_height] = (48, 48, 48)
+            cv2.putText(
+                wall[top : top + row_height, :label_width],
+                species,
+                (8, row_height - 6),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (255, 255, 255),
+                1,
+                cv2.LINE_AA,
+            )
+            current_species = species
+            row_index += 1
+
+        top = row_index * row_height
+        cv2.putText(
+            wall[top : top + row_height, :label_width],
+            observation,
+            (8, row_height - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (235, 235, 235),
+            1,
+            cv2.LINE_AA,
+        )
+        wall[top + 2 : top + row_height - 2, label_width:] = (
+            create_palette_composition(
+                colors,
+                percentages,
+                width=bar_width,
+                height=bar_height,
+            )
+        )
+        row_index += 1
+    return wall
+
+
+def overlay_dog_edges_on_colors(
+    color_zones: np.ndarray, inverted_edges: np.ndarray
+) -> np.ndarray:
+    if color_zones.ndim != 3 or color_zones.shape[2] != 3:
+        raise ValueError("color_zones must be an RGB image")
+    if inverted_edges.shape != color_zones.shape[:2]:
+        raise ValueError("inverted_edges must match the color image dimensions")
+
+    overlay = color_zones.copy()
+    overlay[inverted_edges == 0] = (0, 0, 0)
+    return overlay
 
 
 def main() -> None:
@@ -283,9 +543,10 @@ def main() -> None:
                             width="stretch",
                         )
                     with edge_columns[1]:
+                        dog_edges = load_dog_edges(path, label, dog_threshold)
                         st.image(
-                            load_dog_edges(path, label, dog_threshold),
-                            caption="Difference of Gaussians",
+                            overlay_dog_edges_on_colors(quantized, dog_edges),
+                            caption="DoG edges on K-means colors",
                             width="stretch",
                         )
                 elif show_canny_edges:
@@ -297,9 +558,10 @@ def main() -> None:
                         width="stretch",
                     )
                 elif show_dog_edges:
+                    dog_edges = load_dog_edges(path, label, dog_threshold)
                     st.image(
-                        load_dog_edges(path, label, dog_threshold),
-                        caption="Difference of Gaussians",
+                        overlay_dog_edges_on_colors(quantized, dog_edges),
+                        caption="DoG edges on K-means colors",
                         width="stretch",
                     )
                 color_details = " | ".join(

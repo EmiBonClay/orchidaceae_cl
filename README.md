@@ -36,6 +36,16 @@ Difference of Gaussians (DoG), or Compare both. Adjust the Canny thresholds or
 DoG threshold to tune the detected borders. The image folder field can point
 to another directory whose subfolders contain images.
 
+The Streamlit navigation also includes a Gavilea color comparison page. It
+defaults to all image folders whose names start with `Gavilea`, showing each
+observation as a six-color K-means image and a proportional palette strip.
+Filter by species and page through the observations. Select
+**Color bars only (all observations)** for one scrollable page grouped by
+species, with proportional color bars and no image previews or hex-code labels.
+At the top of the comparison page, enable the optional RGB filter and adjust
+the 0–255 red, green, and blue ranges; matching pixels are retained in the
+palette bars and image previews, while nonmatching pixels are masked.
+
 ## Work with image objects
 
 ```python
@@ -62,9 +72,9 @@ normalized `float32` values by default, ready for a later classifier.
 pixels, alongside those shares as percentages. `quantize_colors()` returns a
 posterized image that maps each pixel to its nearest cluster center.
 `canny_edges()` returns a light-background grayscale image with dark detected
-edges.
-`difference_of_gaussians()` returns a thresholded edge map made by subtracting
-two Gaussian-blurred grayscale images.
+edges. `difference_of_gaussians()` returns an inverted thresholded map made by
+subtracting two Gaussian-blurred grayscale images. The gallery overlays DoG
+edges on the K-means color rendering.
 
 ## Run the tests
 
