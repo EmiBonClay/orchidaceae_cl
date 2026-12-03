@@ -93,6 +93,14 @@ with st.sidebar:
         ["Images and palettes", "Color bars only (all observations)"],
         key="gavilea_comparison_display_mode",
     )
+    color_clusters = st.slider(
+        "K-means clusters (K)",
+        min_value=4,
+        max_value=16,
+        value=6,
+        help="Choose the number of colors used for each observation.",
+        key="gavilea_comparison_clusters",
+    )
     page_size = None
     if display_mode == "Images and palettes":
         page_size = st.selectbox(
@@ -149,6 +157,7 @@ if display_mode == "Color bars only (all observations)":
                 path,
                 species,
                 rgb_ranges if rgb_filter_enabled else None,
+                clusters=color_clusters,
             )
             palettes.append(
                 (species, filename, colors, percentages)
@@ -176,8 +185,9 @@ if display_mode == "Color bars only (all observations)":
     if palettes:
         st.image(
             create_palette_wall(palettes),
-            caption="One color bar per observation; each color's width reflects "
-            "its share of image pixels.",
+            caption="K={} per observation. One color bar per observation; "
+            "each color's width reflects "
+            "its share of image pixels.".format(color_clusters),
             width="stretch",
         )
 else:
@@ -223,15 +233,17 @@ else:
 
                 if rgb_filter_enabled:
                     _, quantized, colors, percentages = load_filtered_gallery_image(
-                        path, species, rgb_ranges
+                        path, species, rgb_ranges, clusters=color_clusters
                     )
                 else:
                     _, quantized, colors, percentages = load_gallery_image(
-                        path, species
+                        path, species, color_clusters
                     )
                 st.image(
                     quantized,
-                    caption="{} | {}".format(species, filename),
+                    caption="{} | {} | K={}".format(
+                        species, filename, color_clusters
+                    ),
                     width="stretch",
                 )
                 st.image(
