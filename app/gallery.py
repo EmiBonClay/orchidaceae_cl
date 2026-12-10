@@ -15,6 +15,10 @@ from app import ImageSample
 
 
 IMAGE_ROOT = Path(__file__).resolve().parents[1] / "images"
+DEFAULT_PREVIEW_PATH = Path(
+    "Gavilea_odoratissima/Gavilea_odoratissima_4978374039.jpg"
+)
+DEFAULT_PREVIEW_SPECIES = DEFAULT_PREVIEW_PATH.parent.name
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 THUMBNAIL_MAX_SIDE = 640
 COLOR_ANALYSIS_MAX_SIDE = 128
@@ -919,9 +923,17 @@ def main() -> None:
             st.warning("No images were found inside class subfolders.")
             st.stop()
 
+        species_options = list(images_by_class)
+        default_preview = image_root / DEFAULT_PREVIEW_PATH
+        default_species_index = (
+            species_options.index(DEFAULT_PREVIEW_SPECIES)
+            if default_preview.is_file()
+            else 0
+        )
         species = st.selectbox(
             "Species",
-            list(images_by_class),
+            species_options,
+            index=default_species_index,
             key="gallery_species",
         )
         search = (
@@ -1092,6 +1104,10 @@ def main() -> None:
         for path in images_by_class[species]
         if search in Path(path).name.casefold()
     ]
+    if species == DEFAULT_PREVIEW_SPECIES and default_preview.is_file():
+        visible_images.sort(
+            key=lambda image: Path(image[1]).resolve() != default_preview.resolve()
+        )
 
     if not visible_images:
         st.info("No images match these filters.")
