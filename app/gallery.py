@@ -887,7 +887,7 @@ def main() -> None:
     st.title("Orchidaceae Chile image gallery")
     st.caption("Browse the local image collection by species.")
 
-    lower_threshold, upper_threshold = 50, 110
+    lower_threshold, upper_threshold = 11, 69
     attenuation_percent = 12
     yellow_hue_range = (18, 38)
     white_max_saturation = 55
@@ -900,6 +900,12 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Browse")
+        mode = st.radio(
+            "Mode",
+            ["Simple", "Advanced"],
+            index=0,
+            key="gallery_mode",
+        )
         root_text = st.text_input(
             "Image folder", value=str(IMAGE_ROOT), key="gallery_root"
         )
@@ -929,18 +935,23 @@ def main() -> None:
             index=0,
             key="gallery_page_size",
         )
-        edge_method = st.selectbox(
-            "Edge detection",
-            [
-                "None",
-                "Canny",
-                HSV_CANNY_EDGE_METHOD,
-                "Difference of Gaussians (DoG)",
-                "Compare both",
-            ],
-            index=3,
-            key="gallery_edge_method",
-        )
+        edge_method = HSV_CANNY_EDGE_METHOD
+        dog_threshold = 8
+        color_zone_method = "Standard K-means"
+        color_clusters = 6
+        if mode == "Advanced":
+            edge_method = st.selectbox(
+                "Edge detection",
+                [
+                    "None",
+                    "Canny",
+                    HSV_CANNY_EDGE_METHOD,
+                    "Difference of Gaussians (DoG)",
+                    "Compare both",
+                ],
+                index=2,
+                key="gallery_edge_method",
+            )
         show_canny_edges = edge_method in (
             "Canny",
             HSV_CANNY_EDGE_METHOD,
@@ -950,116 +961,117 @@ def main() -> None:
             "Difference of Gaussians (DoG)",
             "Compare both",
         )
-        if show_canny_edges:
-            lower_threshold, upper_threshold = st.slider(
-                "Canny thresholds",
-                min_value=0,
-                max_value=255,
-                value=(50, 110),
-                help="Adjust the lower and upper thresholds used to detect edges.",
-                key="gallery_canny_thresholds",
+        if mode == "Advanced":
+            if show_canny_edges:
+                lower_threshold, upper_threshold = st.slider(
+                    "Canny thresholds",
+                    min_value=0,
+                    max_value=255,
+                    value=(11, 69),
+                    help="Adjust the lower and upper thresholds used to detect edges.",
+                    key="gallery_canny_thresholds",
+                )
+            if show_dog_edges:
+                dog_threshold = st.slider(
+                    "DoG threshold",
+                    min_value=0,
+                    max_value=64,
+                    value=8,
+                    help="Higher thresholds remove weaker Difference of Gaussians edges.",
+                    key="gallery_dog_threshold",
+                )
+            color_zone_method = st.selectbox(
+                "Color-zone method",
+                [
+                    "Standard K-means",
+                    "Mild blue/green attenuation",
+                    "Histogram equalization (HSV value)",
+                    "HSV flower filter",
+                    "HSV flower filter + histogram equalization",
+                ],
+                key="gallery_color_zone_method",
             )
-        if show_dog_edges:
-            dog_threshold = st.slider(
-                "DoG threshold",
-                min_value=0,
-                max_value=64,
-                value=8,
-                help="Higher thresholds remove weaker Difference of Gaussians edges.",
-                key="gallery_dog_threshold",
+            color_clusters = st.slider(
+                "K-means clusters (K)",
+                min_value=4,
+                max_value=16,
+                value=6,
+                help="Choose the number of color zones to use.",
+                key="gallery_color_clusters",
             )
-        color_zone_method = st.selectbox(
-            "Color-zone method",
-            [
-                "Standard K-means",
-                "Mild blue/green attenuation",
-                "Histogram equalization (HSV value)",
+            if color_zone_method == "Mild blue/green attenuation":
+                attenuation_percent = st.slider(
+                    "Blue/green attenuation",
+                    min_value=0,
+                    max_value=30,
+                    value=12,
+                    format="%d%%",
+                    help="Reduce green and blue channel values before K-means.",
+                    key="gallery_color_zone_attenuation",
+                )
+            if color_zone_method in (
                 "HSV flower filter",
                 "HSV flower filter + histogram equalization",
-            ],
-            key="gallery_color_zone_method",
-        )
-        color_clusters = st.slider(
-            "K-means clusters (K)",
-            min_value=4,
-            max_value=16,
-            value=6,
-            help="Choose the number of color zones to use.",
-            key="gallery_color_clusters",
-        )
-        if color_zone_method == "Mild blue/green attenuation":
-            attenuation_percent = st.slider(
-                "Blue/green attenuation",
-                min_value=0,
-                max_value=30,
-                value=12,
-                format="%d%%",
-                help="Reduce green and blue channel values before K-means.",
-                key="gallery_color_zone_attenuation",
-            )
-        if color_zone_method in (
-            "HSV flower filter",
-            "HSV flower filter + histogram equalization",
-        ) or edge_method == HSV_CANNY_EDGE_METHOD:
-            yellow_hue_range = st.slider(
-                "Yellow hue range (OpenCV HSV)",
-                min_value=0,
-                max_value=179,
-                value=(18, 38),
-                help="OpenCV hue uses a 0-179 scale; yellow is usually near 30.",
-                key="gallery_hsv_yellow_hue",
-            )
-            white_max_saturation = st.slider(
-                "White: maximum saturation",
-                min_value=0,
-                max_value=255,
-                value=55,
-                key="gallery_hsv_white_saturation",
-            )
-            white_min_value = st.slider(
-                "White: minimum brightness",
-                min_value=0,
-                max_value=255,
-                value=155,
-                key="gallery_hsv_white_value",
-            )
-            yellow_min_saturation = st.slider(
-                "Yellow: minimum saturation",
-                min_value=0,
-                max_value=255,
-                value=45,
-                key="gallery_hsv_yellow_saturation",
-            )
-            yellow_min_value = st.slider(
-                "Yellow: minimum brightness",
-                min_value=0,
-                max_value=255,
-                value=100,
-                key="gallery_hsv_yellow_value",
-            )
-            exclude_gray = st.checkbox(
-                "Exclude dark/mid gray tones",
-                value=True,
-                help="Mask low-saturation pixels below the selected brightness limit.",
-                key="gallery_hsv_exclude_gray",
-            )
-            gray_max_saturation = 55
-            gray_max_value = 154
-            if exclude_gray:
-                gray_max_saturation = st.slider(
-                    "Gray mask: maximum saturation",
+            ) or edge_method == HSV_CANNY_EDGE_METHOD:
+                yellow_hue_range = st.slider(
+                    "Yellow hue range (OpenCV HSV)",
+                    min_value=0,
+                    max_value=179,
+                    value=(18, 38),
+                    help="OpenCV hue uses a 0-179 scale; yellow is usually near 30.",
+                    key="gallery_hsv_yellow_hue",
+                )
+                white_max_saturation = st.slider(
+                    "White: maximum saturation",
                     min_value=0,
                     max_value=255,
                     value=55,
-                    key="gallery_hsv_gray_saturation",
+                    key="gallery_hsv_white_saturation",
                 )
-                gray_max_value = st.slider(
-                    "Gray mask: maximum brightness",
+                white_min_value = st.slider(
+                    "White: minimum brightness",
                     min_value=0,
                     max_value=255,
-                    value=154,
-                    key="gallery_hsv_gray_value",
+                    value=155,
+                    key="gallery_hsv_white_value",
                 )
+                yellow_min_saturation = st.slider(
+                    "Yellow: minimum saturation",
+                    min_value=0,
+                    max_value=255,
+                    value=45,
+                    key="gallery_hsv_yellow_saturation",
+                )
+                yellow_min_value = st.slider(
+                    "Yellow: minimum brightness",
+                    min_value=0,
+                    max_value=255,
+                    value=100,
+                    key="gallery_hsv_yellow_value",
+                )
+                exclude_gray = st.checkbox(
+                    "Exclude dark/mid gray tones",
+                    value=True,
+                    help="Mask low-saturation pixels below the selected brightness limit.",
+                    key="gallery_hsv_exclude_gray",
+                )
+                gray_max_saturation = 55
+                gray_max_value = 154
+                if exclude_gray:
+                    gray_max_saturation = st.slider(
+                        "Gray mask: maximum saturation",
+                        min_value=0,
+                        max_value=255,
+                        value=55,
+                        key="gallery_hsv_gray_saturation",
+                    )
+                    gray_max_value = st.slider(
+                        "Gray mask: maximum brightness",
+                        min_value=0,
+                        max_value=255,
+                        value=154,
+                        key="gallery_hsv_gray_value",
+                    )
 
     color_zone_settings = ColorZoneSettings(
         method=color_zone_method,
@@ -1098,8 +1110,8 @@ def main() -> None:
 
     st.subheader("Choose images for the coloring book")
     st.caption(
-        "Review each Canny result with its original and color-guide miniatures. "
-        "Checked images will become pages in the PDF."
+        "Review the original matching images and select which ones to include "
+        "in the PDF."
     )
     selected_images = []
     with st.expander("Review matching images", expanded=True):
@@ -1111,43 +1123,14 @@ def main() -> None:
                 if filename.casefold().startswith(label_prefix.casefold()):
                     filename = filename[len(label_prefix) :]
                 try:
-                    canny_preview = load_coloring_book_canny_edges(
-                        path,
-                        label,
-                        edge_method,
-                        lower_threshold,
-                        upper_threshold,
-                        color_zone_settings,
-                    )
                     original_preview = load_coloring_book_preview(path, label)
-                    _, color_guide, colors, percentages = load_color_zone_data(
-                        path, label, color_zone_settings
-                    )
                     st.image(
-                        canny_preview,
-                        caption="Canny print result | {} | {}".format(
+                        original_preview,
+                        caption="Original image | {} | {}".format(
                             label, filename
                         ),
                         width="stretch",
                     )
-                    mini_columns = st.columns(2)
-                    with mini_columns[0]:
-                        st.image(
-                            original_preview,
-                            caption="Original image",
-                            width="stretch",
-                        )
-                    with mini_columns[1]:
-                        st.image(
-                            color_guide,
-                            caption="Color zones",
-                            width="stretch",
-                        )
-                        st.image(
-                            create_palette_composition(colors, percentages),
-                            caption="Color palette",
-                            width="stretch",
-                        )
                     if st.checkbox(
                         "Include {}".format(filename),
                         value=True,
