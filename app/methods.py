@@ -9,6 +9,8 @@ from app import ImageSample
 
 THUMBNAIL_MAX_SIDE = 640
 COLOR_ANALYSIS_MAX_SIDE = 128
+MAX_KMEANS_SAMPLE_PIXELS = 16_384
+QUANTIZATION_CHUNK_SIZE = 32_768
 
 
 def make_thumbnail(image: ImageSample) -> ImageSample:
@@ -302,6 +304,15 @@ def dominant_colors_for_mask(
     if selected_pixels.size == 0:
         raise ValueError("filter matched no pixels in this image")
 
+    if selected_pixels.shape[0] > MAX_KMEANS_SAMPLE_PIXELS:
+        sample_indices = np.linspace(
+            0,
+            selected_pixels.shape[0] - 1,
+            num=MAX_KMEANS_SAMPLE_PIXELS,
+            dtype=np.intp,
+        )
+        selected_pixels = selected_pixels[sample_indices]
+
     selected_image = ImageSample(selected_pixels.reshape(1, -1, 3))
     return selected_image.dominant_colors(
         clusters=clusters,
@@ -325,13 +336,20 @@ def quantize_matching_pixels(
         raise ValueError("filter matched no pixels in this image")
 
     centers = colors.astype(np.float32)
-    distances = (
-        np.sum(selected_pixels * selected_pixels, axis=1, keepdims=True)
-        - 2.0 * np.matmul(selected_pixels, centers.T)
-        + np.sum(centers * centers, axis=1)
-    )
+    center_norms = np.sum(centers * centers, axis=1)
+    selected_colors = np.empty((selected_pixels.shape[0], 3), dtype=colors.dtype)
+    for start in range(0, selected_pixels.shape[0], QUANTIZATION_CHUNK_SIZE):
+        stop = min(start + QUANTIZATION_CHUNK_SIZE, selected_pixels.shape[0])
+        pixel_chunk = selected_pixels[start:stop]
+        distances = (
+            np.sum(pixel_chunk * pixel_chunk, axis=1, keepdims=True)
+            - 2.0 * np.matmul(pixel_chunk, centers.T)
+            + center_norms
+        )
+        selected_colors[start:stop] = colors[np.argmin(distances, axis=1)]
+
     quantized = np.full_like(pixels, background)
-    quantized[mask] = colors[np.argmin(distances, axis=1)]
+    quantized[mask] = selected_colors
     return quantized
 
 

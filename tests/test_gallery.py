@@ -115,6 +115,31 @@ class GalleryLayoutTests(unittest.TestCase):
         self.assertEqual(len(colors), 2)
         self.assertEqual(len(limited_colors), 1)
 
+    def test_masked_dominant_colors_sample_large_images(self):
+        pixels = np.empty((256, 256, 3), dtype=np.uint8)
+        pixels[:, :128] = [10, 20, 30]
+        pixels[:, 128:] = [200, 210, 220]
+        mask = np.ones(pixels.shape[:2], dtype=bool)
+
+        colors, percentages = dominant_colors_for_mask(pixels, mask, clusters=2)
+
+        self.assertEqual(
+            {tuple(color) for color in colors},
+            {(10, 20, 30), (200, 210, 220)},
+        )
+        np.testing.assert_allclose(percentages, [50.0, 50.0])
+
+    def test_matching_pixel_quantization_handles_multiple_chunks(self):
+        pixels = np.empty((160, 256, 3), dtype=np.uint8)
+        pixels[:, :128] = [10, 20, 30]
+        pixels[:, 128:] = [200, 210, 220]
+        mask = np.ones(pixels.shape[:2], dtype=bool)
+        colors = np.array([[10, 20, 30], [200, 210, 220]], dtype=np.uint8)
+
+        quantized = quantize_matching_pixels(pixels, mask, colors)
+
+        np.testing.assert_array_equal(quantized, pixels)
+
     def test_rgb_channel_offsets_clip_values_without_mutating_source(self):
         pixels = np.array([[[250, 10, 125]]], dtype=np.uint8)
 
