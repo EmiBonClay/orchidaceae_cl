@@ -31,7 +31,6 @@ from app.methods import (
     overlay_dog_edges_on_colors,
     quantize_matching_pixels,
     resize_to_max_side,
-    rgb_histograms,
     six_hue_percentages,
 )
 
@@ -391,7 +390,17 @@ dominant_color_display = create_palette_composition(
     colors, color_percentages, width=640, height=640
 )
 
-channel_histograms, combined_histogram = rgb_histograms(original_pixels)
+channel_histograms = {
+    name: np.bincount(
+        original_pixels[:, :, index].ravel().astype(np.intp, copy=False),
+        minlength=256,
+    )
+    for index, name in enumerate(("Red", "Green", "Blue"))
+}
+combined_histogram = np.bincount(
+    original_pixels.reshape(-1).astype(np.intp, copy=False),
+    minlength=256,
+)
 hue_percentages = six_hue_percentages(original_pixels, min_saturation)
 chromatic_share = float(hue_percentages.sum())
 mask_share = float(np.count_nonzero(active_mask) * 100.0 / active_mask.size)

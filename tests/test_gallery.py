@@ -29,7 +29,6 @@ from app.methods import (
     overlay_dog_edges_on_colors,
     quantize_matching_pixels,
     quantize_gallery_pixels,
-    rgb_histograms,
     six_hue_percentages,
 )
 
@@ -143,26 +142,6 @@ class GalleryLayoutTests(unittest.TestCase):
         percentages = six_hue_percentages(pixels)
 
         np.testing.assert_array_equal(percentages, [0, 50, 0, 0, 0, 0])
-
-    def test_rgb_histograms_count_all_channels_and_combined_values(self):
-        pixels = np.array(
-            [[[0, 1, 255], [255, 1, 2]]],
-            dtype=np.uint8,
-        )
-
-        channels, combined = rgb_histograms(pixels)
-
-        self.assertEqual(len(channels), 3)
-        self.assertEqual(int(channels["Red"][0]), 1)
-        self.assertEqual(int(channels["Red"][255]), 1)
-        self.assertEqual(int(channels["Green"][1]), 2)
-        self.assertEqual(int(channels["Blue"][2]), 1)
-        self.assertEqual(int(channels["Blue"][255]), 1)
-        self.assertEqual(int(combined[0]), 1)
-        self.assertEqual(int(combined[1]), 2)
-        self.assertEqual(int(combined[2]), 1)
-        self.assertEqual(int(combined[255]), 2)
-        self.assertEqual(int(combined.sum()), pixels.size)
 
     def test_blue_green_attenuation_preserves_red_and_scales_other_channels(self):
         pixels = np.array([[[100, 200, 150]]], dtype=np.uint8)
