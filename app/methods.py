@@ -1,5 +1,5 @@
 from numbers import Integral
-from typing import Tuple
+from typing import Dict, Tuple
 
 import cv2
 import numpy as np
@@ -175,6 +175,33 @@ def six_hue_percentages(
     return (counts * (100.0 / pixels.shape[0] / pixels.shape[1])).astype(
         np.float32
     )
+
+
+def rgb_histograms(
+    pixels: np.ndarray,
+) -> Tuple[Dict[str, np.ndarray], np.ndarray]:
+    if (
+        not isinstance(pixels, np.ndarray)
+        or pixels.dtype != np.uint8
+        or pixels.ndim != 3
+        or pixels.shape[2] != 3
+        or pixels.shape[0] == 0
+        or pixels.shape[1] == 0
+    ):
+        raise ValueError("pixels must be a non-empty RGB uint8 image")
+
+    channel_histograms = {
+        name: np.bincount(
+            pixels[:, :, index].ravel().astype(np.intp, copy=False),
+            minlength=256,
+        )
+        for index, name in enumerate(("Red", "Green", "Blue"))
+    }
+    combined_histogram = np.bincount(
+        pixels.reshape(-1).astype(np.intp, copy=False),
+        minlength=256,
+    )
+    return channel_histograms, combined_histogram
 
 
 def attenuate_blue_green(
