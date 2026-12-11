@@ -10,22 +10,24 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.gallery import (
     ColorZoneSettings,
+    create_palette_composition,
+    create_palette_wall,
+    create_coloring_book_pdf,
+    interleave_class_images,
+    load_hsv_flower_canny_edges,
+    pdf_image_reader,
+)
+from app.methods import (
     THUMBNAIL_MAX_SIDE,
     apply_hsv_flower_filter,
     apply_rgb_filter,
     attenuate_blue_green,
-    create_palette_composition,
-    create_palette_wall,
-    create_coloring_book_pdf,
     dominant_colors_for_mask,
     equalize_hsv_value,
     fit_square_canvas,
-    interleave_class_images,
-    load_hsv_flower_canny_edges,
     overlay_dog_edges_on_colors,
     quantize_matching_pixels,
     quantize_gallery_pixels,
-    pdf_image_reader,
 )
 
 
