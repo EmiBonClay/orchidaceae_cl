@@ -1,6 +1,7 @@
 import math
 from pathlib import Path
 import sys
+from typing import Dict
 
 import cv2
 import numpy as np
@@ -9,14 +10,6 @@ import streamlit as st
 root_dir = Path(__file__).resolve().parents[2]
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
-
-from pathlib import Path
-import sys
-
-# Add the root directory (orchidaceae_cl) to Python's search path
-root_dir = Path(__file__).resolve().parent.parent
-if str(root_dir) not in sys.path:
-  sys.path.insert(0, str(root_dir))
 
 from app import ImageSample
 from app.gallery import IMAGE_ROOT, create_palette_composition, discover_images
@@ -94,6 +87,80 @@ def create_hex_color_chart(percentages: np.ndarray) -> np.ndarray:
             1,
             cv2.LINE_AA,
         )
+    return chart
+
+
+def create_histogram_chart(
+    histograms: Dict[str, np.ndarray], width: int = 640, height: int = 400
+) -> np.ndarray:
+    if not histograms or any(values.shape != (256,) for values in histograms.values()):
+        raise ValueError("each histogram must contain 256 bins")
+
+    max_count = max(int(values.max()) for values in histograms.values())
+    max_count = max(max_count, 1)
+    left, right, top, bottom = 64, width - 18, 44, height - 48
+    plot_width = right - left
+    plot_height = bottom - top
+    chart = np.full((height, width, 3), 255, dtype=np.uint8)
+
+    for level in range(5):
+        y = top + round(plot_height * level / 4)
+        count = round(max_count * (4 - level) / 4)
+        cv2.line(chart, (left, y), (right, y), (225, 225, 225), 1)
+        cv2.putText(
+            chart,
+            str(count),
+            (2, y + 4),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.36,
+            (70, 70, 70),
+            1,
+            cv2.LINE_AA,
+        )
+
+    for value in (0, 64, 128, 192, 255):
+        x = left + round(plot_width * value / 255)
+        cv2.line(chart, (x, top), (x, bottom), (238, 238, 238), 1)
+        cv2.putText(
+            chart,
+            str(value),
+            (x - 10, height - 12),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.36,
+            (70, 70, 70),
+            1,
+            cv2.LINE_AA,
+        )
+
+    channel_colors = {
+        "Red": (210, 55, 55),
+        "Green": (45, 150, 80),
+        "Blue": (60, 100, 220),
+        "RGB values": (65, 110, 145),
+    }
+    x_values = np.linspace(left, right, 256)
+    legend_x = left
+    for name, values in histograms.items():
+        counts = np.asarray(values, dtype=np.float64)
+        y_values = top + (max_count - counts) * (plot_height - 1) / max_count
+        points = np.column_stack((x_values, y_values)).astype(np.int32)
+        color = channel_colors.get(name, (55, 90, 130))
+        cv2.polylines(chart, [points], False, color, 2, cv2.LINE_AA)
+        cv2.line(chart, (legend_x, 20), (legend_x + 18, 20), color, 2)
+        cv2.putText(
+            chart,
+            name,
+            (legend_x + 24, 24),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.4,
+            (45, 45, 45),
+            1,
+            cv2.LINE_AA,
+        )
+        legend_x += 110
+
+    cv2.line(chart, (left, top), (left, bottom), (70, 70, 70), 1)
+    cv2.line(chart, (left, bottom), (right, bottom), (70, 70, 70), 1)
     return chart
 
 
@@ -404,6 +471,10 @@ combined_histogram = np.bincount(
 hue_percentages = six_hue_percentages(original_pixels, min_saturation)
 chromatic_share = float(hue_percentages.sum())
 mask_share = float(np.count_nonzero(active_mask) * 100.0 / active_mask.size)
+channel_histogram_chart = create_histogram_chart(channel_histograms)
+combined_histogram_chart = create_histogram_chart(
+    {"RGB values": combined_histogram}
+)
 
 st.subheader("{} — {}".format(species, Path(selected_path).name))
 st.caption(
@@ -470,17 +541,7 @@ with columns[2].container(border=True):
 columns = st.columns(2)
 with columns[0].container(border=True):
     st.subheader("RGB channel histograms")
-    st.line_chart(
-        channel_histograms,
-        height=400,
-        x_label="Channel value",
-        y_label="Pixel count",
-    )
+    st.image(channel_histogram_chart, width=640)
 with columns[1].container(border=True):
     st.subheader("Combined RGB histogram")
-    st.line_chart(
-        {"RGB values": combined_histogram},
-        height=400,
-        x_label="Channel value",
-        y_label="Pixel count",
-    )
+    st.image(combined_histogram_chart, width=640)
