@@ -1,0 +1,474 @@
+import math
+from pathlib import Path
+import sys
+
+import cv2
+import numpy as np
+import streamlit as st
+
+root_dir = Path(__file__).resolve().parents[2]
+if str(root_dir) not in sys.path:
+    sys.path.insert(0, str(root_dir))
+
+from app import ImageSample
+from app.gallery import IMAGE_ROOT, create_palette_composition, discover_images
+from app.methods import (
+    adjust_rgb_channels,
+    apply_hsv_flower_filter,
+    apply_rgb_filter,
+    attenuate_blue_green,
+    dominant_colors_for_mask,
+    equalize_hsv_value,
+    fit_square_canvas,
+    overlay_dog_edges_on_colors,
+    quantize_matching_pixels,
+    resize_to_max_side,
+    six_hue_percentages,
+)
+
+
+HUE_LABELS = ("Yellow", "Red", "Magenta", "Blue", "Cyan", "Green")
+
+
+def create_hex_color_chart(percentages: np.ndarray) -> np.ndarray:
+    size = 440
+    center = (size // 2, size // 2)
+    radius = 145
+    angles = np.linspace(-math.pi / 2, 3 * math.pi / 2, 6, endpoint=False)
+    directions = np.column_stack((np.cos(angles), np.sin(angles)))
+
+    def vertices(scale: float) -> np.ndarray:
+        return np.rint(center + directions * radius * scale).astype(np.int32)
+
+    chart = np.full((size, size, 3), 255, dtype=np.uint8)
+    for level in (0.25, 0.5, 0.75, 1.0):
+        cv2.polylines(
+            chart,
+            [vertices(level)],
+            isClosed=True,
+            color=(210, 210, 210),
+            thickness=1,
+            lineType=cv2.LINE_AA,
+        )
+    for point in vertices(1.0):
+        cv2.line(chart, center, tuple(point), (210, 210, 210), 1, cv2.LINE_AA)
+
+    values = np.clip(percentages, 0, 100) / 100.0
+    data_vertices = np.rint(
+        center + directions * radius * values[:, np.newaxis]
+    ).astype(np.int32)
+    overlay = chart.copy()
+    cv2.fillPoly(overlay, [data_vertices], (196, 224, 232), lineType=cv2.LINE_AA)
+    chart = cv2.addWeighted(overlay, 0.72, chart, 0.28, 0)
+    cv2.polylines(
+        chart,
+        [data_vertices],
+        isClosed=True,
+        color=(60, 115, 135),
+        thickness=2,
+        lineType=cv2.LINE_AA,
+    )
+    for direction, label, value in zip(directions, HUE_LABELS, percentages):
+        point = center + direction * (radius + 35)
+        text = "{} {:.1f}%".format(label, float(value))
+        (text_width, text_height), _ = cv2.getTextSize(
+            text, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1
+        )
+        x = int(np.clip(point[0] - text_width / 2, 4, size - text_width - 4))
+        y = int(np.clip(point[1] + text_height / 2, text_height + 4, size - 4))
+        cv2.putText(
+            chart,
+            text,
+            (x, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.42,
+            (45, 55, 60),
+            1,
+            cv2.LINE_AA,
+        )
+    return chart
+
+
+st.set_page_config(page_title="Deep tuning", layout="wide")
+st.title("Deep tuning")
+st.caption(
+    "Inspect one observation across color zones, edges, channel histograms, "
+    "and RGB segmentation."
+)
+
+pending_observation = st.session_state.get("deep_tuning_observation")
+pending_species = None
+pending_path = None
+if (
+    isinstance(pending_observation, tuple)
+    and len(pending_observation) == 2
+    and all(isinstance(value, str) for value in pending_observation)
+):
+    pending_species, pending_path = pending_observation
+
+root_default = st.session_state.get(
+    "deep_tuning_root",
+    st.session_state.get("gallery_root", str(IMAGE_ROOT)),
+)
+with st.sidebar:
+    st.header("Selected observation")
+    root_text = st.text_input(
+        "Image folder", value=str(root_default), key="deep_tuning_root"
+    )
+    image_root = Path(root_text).expanduser()
+    if not image_root.is_dir():
+        st.error("This image folder does not exist.")
+        st.stop()
+
+    images_by_class = discover_images(str(image_root))
+    if not images_by_class:
+        st.warning("No images were found inside class subfolders.")
+        st.stop()
+
+    species_options = list(images_by_class)
+    species_index = (
+        species_options.index(pending_species)
+        if pending_species in species_options
+        else 0
+    )
+    if st.session_state.get("deep_tuning_species") not in species_options:
+        st.session_state["deep_tuning_species"] = species_options[species_index]
+    species = st.selectbox(
+        "Species",
+        species_options,
+        index=species_index,
+        key="deep_tuning_species",
+    )
+    observation_options = images_by_class[species]
+    default_observation = (
+        pending_path
+        if pending_species == species and pending_path in observation_options
+        else observation_options[0]
+    )
+    if st.session_state.get("deep_tuning_path") not in observation_options:
+        st.session_state["deep_tuning_path"] = default_observation
+    selected_path = st.selectbox(
+        "Observation",
+        observation_options,
+        format_func=lambda path: Path(path).name,
+        key="deep_tuning_path",
+    )
+
+    with st.expander("🟥 Edge detection", expanded=False):
+        canny_lower, canny_upper = st.slider(
+            "Canny thresholds",
+            min_value=0,
+            max_value=255,
+            value=(11, 69),
+            key="deep_tuning_canny_thresholds",
+        )
+        dog_threshold = st.slider(
+            "DoG threshold",
+            min_value=0,
+            max_value=64,
+            value=8,
+            key="deep_tuning_dog_threshold",
+        )
+    with st.expander("🟨 Color clusters & zones", expanded=True):
+        zone_method = st.selectbox(
+            "Color-zone method",
+            [
+                "Standard K-means",
+                "Mild blue/green attenuation",
+                "Histogram equalization (HSV value)",
+                "HSV flower filter",
+                "HSV flower filter + histogram equalization",
+            ],
+            key="deep_tuning_zone_method",
+        )
+        cluster_count = st.slider(
+            "K-means clusters (K)",
+            min_value=2,
+            max_value=16,
+            value=6,
+            key="deep_tuning_clusters",
+        )
+        edge_overlay_method = st.selectbox(
+            "Edges on color zones",
+            ["None", "Canny", "DoG", "Both"],
+            key="deep_tuning_zone_edge_overlay",
+        )
+        attenuation_percent = 12
+        if zone_method == "Mild blue/green attenuation":
+            attenuation_percent = st.slider(
+                "Blue/green attenuation",
+                min_value=0,
+                max_value=30,
+                value=12,
+                format="%d%%",
+                key="deep_tuning_attenuation",
+            )
+        hsv_options = {}
+        if zone_method in (
+            "HSV flower filter",
+            "HSV flower filter + histogram equalization",
+        ):
+            hsv_options["yellow_hue_range"] = st.slider(
+                "Yellow hue range (OpenCV HSV)",
+                min_value=0,
+                max_value=179,
+                value=(18, 38),
+                key="deep_tuning_yellow_hue",
+            )
+            hsv_options["white_max_saturation"] = st.slider(
+                "White: maximum saturation",
+                min_value=0,
+                max_value=255,
+                value=55,
+                key="deep_tuning_white_saturation",
+            )
+            hsv_options["white_min_value"] = st.slider(
+                "White: minimum brightness",
+                min_value=0,
+                max_value=255,
+                value=155,
+                key="deep_tuning_white_value",
+            )
+            hsv_options["yellow_min_saturation"] = st.slider(
+                "Yellow: minimum saturation",
+                min_value=0,
+                max_value=255,
+                value=45,
+                key="deep_tuning_yellow_saturation",
+            )
+            hsv_options["yellow_min_value"] = st.slider(
+                "Yellow: minimum brightness",
+                min_value=0,
+                max_value=255,
+                value=100,
+                key="deep_tuning_yellow_value",
+            )
+    with st.expander("🟩 RGB masking", expanded=False):
+        rgb_mask_enabled = st.checkbox(
+            "Filter color zones by RGB ranges",
+            value=False,
+            key="deep_tuning_rgb_mask_enabled",
+        )
+        red_offset = green_offset = blue_offset = 0
+        red_range = green_range = blue_range = (0, 255)
+        if rgb_mask_enabled:
+            red_offset = st.slider(
+                "Red adjustment (+/-)",
+                min_value=-255,
+                max_value=255,
+                value=0,
+                key="deep_tuning_red_offset",
+            )
+            green_offset = st.slider(
+                "Green adjustment (+/-)",
+                min_value=-255,
+                max_value=255,
+                value=0,
+                key="deep_tuning_green_offset",
+            )
+            blue_offset = st.slider(
+                "Blue adjustment (+/-)",
+                min_value=-255,
+                max_value=255,
+                value=0,
+                key="deep_tuning_blue_offset",
+            )
+            red_range = st.slider(
+                "Red range",
+                min_value=0,
+                max_value=255,
+                value=(0, 255),
+                key="deep_tuning_red_range",
+            )
+            green_range = st.slider(
+                "Green range",
+                min_value=0,
+                max_value=255,
+                value=(0, 255),
+                key="deep_tuning_green_range",
+            )
+            blue_range = st.slider(
+                "Blue range",
+                min_value=0,
+                max_value=255,
+                value=(0, 255),
+                key="deep_tuning_blue_range",
+            )
+    with st.expander("🟦 Color-wheel analysis", expanded=False):
+        min_saturation = st.slider(
+            "Minimum saturation",
+            min_value=0,
+            max_value=255,
+            value=40,
+            key="deep_tuning_hue_saturation",
+        )
+try:
+    loaded_image = ImageSample.load(selected_path, label=species)
+    full_resolution_pixels = loaded_image.pixels
+    analysis_image = resize_to_max_side(loaded_image, 640)
+    original_pixels = analysis_image.pixels
+    del loaded_image, analysis_image
+except (OSError, ValueError) as error:
+    st.error("Could not load {}: {}".format(Path(selected_path).name, error))
+    st.stop()
+
+mask_pixels = adjust_rgb_channels(
+    original_pixels, (red_offset, green_offset, blue_offset)
+)
+if rgb_mask_enabled:
+    masked_pixels, rgb_mask = apply_rgb_filter(
+        mask_pixels, (red_range, green_range, blue_range)
+    )
+else:
+    masked_pixels = mask_pixels
+    rgb_mask = np.ones(original_pixels.shape[:2], dtype=bool)
+
+zone_pixels = original_pixels
+zone_mask = np.ones(original_pixels.shape[:2], dtype=bool)
+if zone_method == "Mild blue/green attenuation":
+    zone_pixels = attenuate_blue_green(original_pixels, attenuation_percent)
+elif zone_method == "Histogram equalization (HSV value)":
+    zone_pixels = equalize_hsv_value(original_pixels)
+elif zone_method in (
+    "HSV flower filter",
+    "HSV flower filter + histogram equalization",
+):
+    zone_pixels, zone_mask = apply_hsv_flower_filter(
+        original_pixels,
+        hsv_options["yellow_hue_range"],
+        hsv_options["white_max_saturation"],
+        hsv_options["white_min_value"],
+        hsv_options["yellow_min_saturation"],
+        hsv_options["yellow_min_value"],
+        equalize_selected_value=(
+            zone_method == "HSV flower filter + histogram equalization"
+        ),
+    )
+
+active_mask = rgb_mask & zone_mask
+if not active_mask.any():
+    st.warning("The selected RGB and color-zone filters matched no pixels.")
+    st.stop()
+
+try:
+    colors, color_percentages = dominant_colors_for_mask(
+        zone_pixels, active_mask, cluster_count
+    )
+    color_zones = quantize_matching_pixels(zone_pixels, active_mask, colors)
+    canny_edges = ImageSample(original_pixels).canny_edges(
+        canny_lower, canny_upper
+    ).pixels
+    dog_edges = ImageSample(original_pixels).difference_of_gaussians(
+        threshold=dog_threshold
+    ).pixels
+except ValueError as error:
+    st.error("Could not analyze this observation: {}".format(error))
+    st.stop()
+
+edge_maps = []
+if edge_overlay_method in ("Canny", "Both"):
+    edge_maps.append(canny_edges)
+if edge_overlay_method in ("DoG", "Both"):
+    edge_maps.append(dog_edges)
+zone_display = color_zones
+if edge_maps:
+    combined_edges = np.minimum.reduce(edge_maps)
+    zone_display = overlay_dog_edges_on_colors(color_zones, combined_edges)
+zone_display = fit_square_canvas(zone_display)
+canny_display = fit_square_canvas(canny_edges, background=255)
+dog_display = fit_square_canvas(dog_edges, background=255)
+mask_display = fit_square_canvas(masked_pixels)
+dominant_color_display = create_palette_composition(
+    colors, color_percentages, width=640, height=640
+)
+
+channel_histograms = {
+    name: np.histogram(original_pixels[:, :, index], bins=256, range=(0, 256))[0]
+    for index, name in enumerate(("Red", "Green", "Blue"))
+}
+combined_histogram = np.histogram(
+    original_pixels.reshape(-1), bins=256, range=(0, 256)
+)[0]
+hue_percentages = six_hue_percentages(original_pixels, min_saturation)
+chromatic_share = float(hue_percentages.sum())
+mask_share = float(np.count_nonzero(active_mask) * 100.0 / active_mask.size)
+
+st.subheader("{} — {}".format(species, Path(selected_path).name))
+st.caption(
+    "RGB-filtered pixels: {:.1f}% of the observation.".format(mask_share)
+)
+
+with st.container(border=True):
+    st.subheader("Original observation")
+    st.image(full_resolution_pixels, width=full_resolution_pixels.shape[1])
+    st.caption(
+        "Original dimensions: {} × {} pixels.".format(
+            full_resolution_pixels.shape[1], full_resolution_pixels.shape[0]
+        )
+    )
+
+columns = st.columns(3)
+with columns[0].container(border=True):
+    st.subheader("Color zones")
+    st.image(zone_display, width=640)
+    if edge_maps:
+        st.caption("Selected edge map overlaid on the color zones.")
+with columns[1].container(border=True):
+    st.subheader("Dominant colors")
+    st.image(dominant_color_display, width=640)
+    st.caption(
+        " | ".join(
+            "#{:02X}{:02X}{:02X}: {:.1f}%".format(
+                int(color[0]),
+                int(color[1]),
+                int(color[2]),
+                float(percentage),
+            )
+            for color, percentage in zip(colors, color_percentages)
+        )
+    )
+with columns[2].container(border=True):
+    st.subheader("Six-color radial hex")
+    st.image(create_hex_color_chart(hue_percentages), width=640)
+    st.caption(
+        "{:.1f}% of pixels meet the saturation threshold.".format(
+            chromatic_share
+        )
+    )
+
+columns = st.columns(3)
+with columns[0].container(border=True):
+    st.subheader("Canny")
+    st.image(canny_display, width=640)
+with columns[1].container(border=True):
+    st.subheader("Difference of Gaussians")
+    st.image(dog_display, width=640)
+with columns[2].container(border=True):
+    st.subheader("RGB segmentation mask")
+    st.image(mask_display, width=640)
+    if rgb_mask_enabled:
+        st.caption(
+            "{} of {} pixels match all adjusted RGB ranges.".format(
+                int(np.count_nonzero(rgb_mask)), int(rgb_mask.size)
+            )
+        )
+    else:
+        st.caption("Enable RGB masking to apply channel ranges and offsets.")
+
+columns = st.columns(2)
+with columns[0].container(border=True):
+    st.subheader("RGB channel histograms")
+    st.line_chart(
+        channel_histograms,
+        height=400,
+        x_label="Channel value",
+        y_label="Pixel count",
+    )
+with columns[1].container(border=True):
+    st.subheader("Combined RGB histogram")
+    st.line_chart(
+        {"RGB values": combined_histogram},
+        height=400,
+        x_label="Channel value",
+        y_label="Pixel count",
+    )

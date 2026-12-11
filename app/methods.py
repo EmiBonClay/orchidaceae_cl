@@ -120,6 +120,63 @@ def apply_rgb_filter(
     return filtered, mask
 
 
+def adjust_rgb_channels(
+    pixels: np.ndarray, offsets: Tuple[int, int, int]
+) -> np.ndarray:
+    if (
+        not isinstance(pixels, np.ndarray)
+        or pixels.dtype != np.uint8
+        or pixels.ndim != 3
+        or pixels.shape[2] != 3
+    ):
+        raise ValueError("pixels must be an RGB uint8 image")
+    if len(offsets) != 3 or any(
+        not isinstance(offset, Integral)
+        or isinstance(offset, bool)
+        or not -255 <= offset <= 255
+        for offset in offsets
+    ):
+        raise ValueError("offsets must contain three integers from -255 to 255")
+
+    adjusted = pixels.astype(np.int16) + np.asarray(offsets, dtype=np.int16)
+    return np.clip(adjusted, 0, 255).astype(np.uint8)
+
+
+def six_hue_percentages(
+    pixels: np.ndarray, min_saturation: int = 40
+) -> np.ndarray:
+    if (
+        not isinstance(pixels, np.ndarray)
+        or pixels.dtype != np.uint8
+        or pixels.ndim != 3
+        or pixels.shape[2] != 3
+        or pixels.shape[0] == 0
+        or pixels.shape[1] == 0
+    ):
+        raise ValueError("pixels must be a non-empty RGB uint8 image")
+    if (
+        not isinstance(min_saturation, Integral)
+        or isinstance(min_saturation, bool)
+        or not 0 <= min_saturation <= 255
+    ):
+        raise ValueError("min_saturation must be an integer from 0 to 255")
+
+    hsv_pixels = cv2.cvtColor(pixels, cv2.COLOR_RGB2HSV)
+    chromatic_mask = hsv_pixels[:, :, 1] >= min_saturation
+    if not chromatic_mask.any():
+        return np.zeros(6, dtype=np.float32)
+
+    hue_centers = np.array([30, 0, 150, 120, 90, 60], dtype=np.int16)
+    hue_values = hsv_pixels[:, :, 0].astype(np.int16)
+    hue_distance = np.abs(hue_values[:, :, np.newaxis] - hue_centers)
+    hue_distance = np.minimum(hue_distance, 180 - hue_distance)
+    hue_groups = np.argmin(hue_distance, axis=2)
+    counts = np.bincount(hue_groups[chromatic_mask], minlength=6)
+    return (counts * (100.0 / pixels.shape[0] / pixels.shape[1])).astype(
+        np.float32
+    )
+
+
 def attenuate_blue_green(
     pixels: np.ndarray, attenuation_percent: int
 ) -> np.ndarray:

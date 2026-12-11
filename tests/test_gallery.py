@@ -19,6 +19,7 @@ from app.gallery import (
 )
 from app.methods import (
     THUMBNAIL_MAX_SIDE,
+    adjust_rgb_channels,
     apply_hsv_flower_filter,
     apply_rgb_filter,
     attenuate_blue_green,
@@ -28,6 +29,7 @@ from app.methods import (
     overlay_dog_edges_on_colors,
     quantize_matching_pixels,
     quantize_gallery_pixels,
+    six_hue_percentages,
 )
 
 
@@ -112,6 +114,34 @@ class GalleryLayoutTests(unittest.TestCase):
         self.assertAlmostEqual(float(percentages.sum()), 100.0)
         self.assertEqual(len(colors), 2)
         self.assertEqual(len(limited_colors), 1)
+
+    def test_rgb_channel_offsets_clip_values_without_mutating_source(self):
+        pixels = np.array([[[250, 10, 125]]], dtype=np.uint8)
+
+        adjusted = adjust_rgb_channels(pixels, (20, -20, 0))
+
+        np.testing.assert_array_equal(adjusted, [[[255, 0, 125]]])
+        np.testing.assert_array_equal(pixels, [[[250, 10, 125]]])
+
+    def test_six_hue_percentages_follow_requested_radial_order(self):
+        hsv_pixels = np.array(
+            [[[30, 255, 255], [0, 255, 255], [150, 255, 255],
+              [120, 255, 255], [90, 255, 255], [60, 255, 255]]],
+            dtype=np.uint8,
+        )
+        pixels = cv2.cvtColor(hsv_pixels, cv2.COLOR_HSV2RGB)
+
+        percentages = six_hue_percentages(pixels)
+
+        np.testing.assert_allclose(percentages, np.full(6, 100.0 / 6))
+
+    def test_six_hue_percentages_exclude_grayscale_and_wrap_red_hue(self):
+        hsv_pixels = np.array([[[179, 255, 255], [0, 0, 120]]], dtype=np.uint8)
+        pixels = cv2.cvtColor(hsv_pixels, cv2.COLOR_HSV2RGB)
+
+        percentages = six_hue_percentages(pixels)
+
+        np.testing.assert_array_equal(percentages, [0, 50, 0, 0, 0, 0])
 
     def test_blue_green_attenuation_preserves_red_and_scales_other_channels(self):
         pixels = np.array([[[100, 200, 150]]], dtype=np.uint8)

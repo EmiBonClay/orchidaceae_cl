@@ -16,21 +16,32 @@ python -m streamlit run app/gallery.py
 
 The gallery opens on **Gavilea odoratissima** and puts
 `Gavilea_odoratissima_4978374039.jpg` first in its preview order when that
-image is available. Choose a species, search filenames, and browse the results
-in a two-column grid. The default is eight images per page; previews use square
+image is available. Choose a species and browse its observations in a
+two-column grid. The default is eight images per page; previews use square
 canvases while preserving each photo's aspect ratio.
 
 Choose a mode in the sidebar:
 
 - **Simple** keeps the standard six-color K-means rendering and uses **Canny on
   HSV flower filter + histogram equalization**, with thresholds **11–69**.
-- **Advanced** exposes edge-method choices and controls, color-zone methods,
-  cluster count, and relevant attenuation and HSV filter parameters.
+- **Advanced** groups edge detection, color clusters and zones, and RGB/HSV
+  masking in separate controls. It includes an option to overlay selected edges
+  on color zones and preview RGB channel masks.
 
 The **Review matching images** section shows original images only, so image
 selection is not influenced by edge or color transformations. Create a
 coloring-book PDF from the selected images; the exported pages include edge
-art and color guides.
+art and color guides. Select **Deep tune this observation** on a gallery card
+to open its detailed analysis.
+
+### 🔬 Deep tuning
+
+The **Deep tuning** page analyzes one observation at a time. Compare its
+original image, adjustable K-means color zones and dominant colors, Canny and
+Difference of Gaussians edges, and RGB segmentation mask. RGB masking supports
+per-channel ranges and additive/subtractive channel adjustments. The page also
+plots separate and combined RGB histograms and a six-axis radial color-share
+chart (Yellow, Red, Magenta, Blue, Cyan, Green).
 
 ### 🎨 Gavilea color comparison
 
@@ -53,6 +64,8 @@ mindmap
         Coloring-book PDF export
       pages
         1_Gavilea_Color_Comparison.py
+        2_Deep_Tuning.py
+          Detailed per-observation analysis
       image.py
         ImageSample
         Load and transform images
@@ -79,16 +92,22 @@ mindmap
 mindmap
   root((Streamlit app))
     Image gallery
-      Choose species and search
+      Choose species
       Pick images per page
       Simple
         HSV Canny defaults
         Six-color K-means
       Advanced
-        Edge and color parameters
+        Edge detection
+        Color clusters and zones
+        RGB and HSV masking
       Review originals
         Select images
         Export coloring-book PDF
+      Deep tuning
+        Choose observation
+        Histograms and radial color share
+        RGB mask offsets and ranges
     Gavilea comparison
       Select species
       Images and palettes
