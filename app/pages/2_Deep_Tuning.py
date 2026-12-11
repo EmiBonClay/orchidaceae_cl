@@ -38,14 +38,20 @@ def create_hex_color_chart(percentages: np.ndarray) -> np.ndarray:
     angles = np.linspace(-math.pi / 2, 3 * math.pi / 2, 6, endpoint=False)
     directions = np.column_stack((np.cos(angles), np.sin(angles)))
 
+    def radial_scale(percent: float) -> float:
+        value = float(np.clip(percent, 0, 100))
+        if value <= 25:
+            return 0.9 * math.log1p(value) / math.log1p(25)
+        return 0.9 + 0.1 * (value - 25) / 75
+
     def vertices(scale: float) -> np.ndarray:
         return np.rint(center + directions * radius * scale).astype(np.int32)
 
     chart = np.full((size, size, 3), 255, dtype=np.uint8)
-    for level in (0.25, 0.5, 0.75, 1.0):
+    for level in (5, 10, 25, 50, 100):
         cv2.polylines(
             chart,
-            [vertices(level)],
+            [vertices(radial_scale(level))],
             isClosed=True,
             color=(210, 210, 210),
             thickness=1,
@@ -54,7 +60,7 @@ def create_hex_color_chart(percentages: np.ndarray) -> np.ndarray:
     for point in vertices(1.0):
         cv2.line(chart, center, tuple(point), (210, 210, 210), 1, cv2.LINE_AA)
 
-    values = np.clip(percentages, 0, 100) / 100.0
+    values = np.array([radial_scale(value) for value in percentages])
     data_vertices = np.rint(
         center + directions * radius * values[:, np.newaxis]
     ).astype(np.int32)
@@ -517,6 +523,10 @@ with columns[2].container(border=True):
         "{:.1f}% of pixels meet the saturation threshold.".format(
             chromatic_share
         )
+    )
+    st.caption(
+        "Log-scaled: 25% reaches 90% of the radius; larger values remain "
+        "scaled up to 100%."
     )
 
 columns = st.columns(3)
