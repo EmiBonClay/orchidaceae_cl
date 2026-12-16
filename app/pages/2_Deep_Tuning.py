@@ -7,6 +7,8 @@ import cv2
 import numpy as np
 import streamlit as st
 
+from app.ui import apply_app_styles, render_image_credit
+
 root_dir = Path(__file__).resolve().parents[2]
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
@@ -171,6 +173,7 @@ def create_histogram_chart(
 
 
 st.set_page_config(page_title="Deep tuning", layout="wide")
+apply_app_styles()
 st.title("Deep tuning")
 st.caption(
     "Inspect one observation across color zones, edges, channel histograms, "
@@ -490,6 +493,7 @@ st.caption(
 with st.container(border=True):
     st.subheader("Original observation")
     st.image(full_resolution_pixels, width=full_resolution_pixels.shape[1])
+    render_image_credit(selected_path)
     st.caption(
         "Original dimensions: {} × {} pixels.".format(
             full_resolution_pixels.shape[1], full_resolution_pixels.shape[0]

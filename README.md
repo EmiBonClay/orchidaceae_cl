@@ -1,3 +1,13 @@
+```text
++-----------------------------------------------------------+
+|               ORCHIDACEAE CHILE | IMAGE STUDIO            |
+|          Explore, compare and transform orchid images     |
++-----------------------------------------------------------+
+```
+
+🌸 **[Open the Orchidaceae Chile app](https://orchid-image-processing.streamlit.app/)**  
+🖼️ Image gallery  ·  🎨 Color comparison  ·  🔬 Deep tuning  ·  📖 Methods draft
+
 # 🌺 Orchidaceae Chile image processing
 
 Explore Chilean Orchidaceae images, compare color palettes, and prepare
@@ -6,24 +16,29 @@ loading and transformations; the project does not train a classifier yet.
 
 ## ✨ App features
 
-### 🖼️ Image gallery
+### 🏠 Home page
 
-Launch the gallery from the project root:
+Launch the app from the project root. It opens on the research dashboard, with
+links to the gallery, color comparison, deep tuning, and methods draft:
 
 ```powershell
 python -m streamlit run app/gallery.py
 ```
 
-The gallery opens on **Gavilea odoratissima** and puts
-`Gavilea_odoratissima_4978374039.jpg` first in its preview order when that
-image is available. Choose a species and browse its observations in a
+The dashboard uses the Adorantissima palette and the supplied orchid portrait.
+Buttons highlight in yellow when hovered. The image gallery is available from
+the app navigation.
+
+### 🖼️ Image gallery
+
+Choose a species and browse its observations in a
 two-column grid. The default is eight images per page; previews use square
 canvases while preserving each photo's aspect ratio.
 
 Choose a mode in the sidebar:
 
 - **Simple** keeps the standard six-color K-means rendering and uses **Canny on
-  HSV flower filter + histogram equalization**, with thresholds **11–69**.
+  HSV flower filter + histogram equalization**, default thresholds **11–69**.
 - **Advanced** groups edge detection, color clusters and zones, and RGB/HSV
   masking in separate controls. It includes an option to overlay selected edges
   on color zones and preview RGB channel masks.
@@ -52,20 +67,41 @@ scrollable view grouped by species. An optional RGB filter lets you adjust the
 0–255 red, green, and blue ranges; only pixels inside all three ranges are
 used for matching palettes.
 
+### 📖 Methods and transformations (draft)
+
+The **Methods and transformations** page is an editorial draft of the image
+processing techniques currently visible in the app: image preparation,
+K-means color analysis, RGB/HSV filtering, and edge detection. It is
+intentionally a starting point, not complete technical documentation, and is
+open for collaborative revision.
+
+### ©️ Image credits and licensing
+
+The app's **Image credits and licensing** page explains that observation
+images are sourced from iNaturalist via GBIF/`pygbif`, that licenses vary per
+image, and that use is educational and non-commercial. Creator, observer, and
+license metadata are not yet imported; image views link to the GBIF occurrence
+record where possible and mark attribution as pending.
+
 ## 🧭 Project structure mind map
 
 ```mermaid
 mindmap
   root((Orchidaceae Chile))
     app
+      home.py
+        Research dashboard
       gallery.py
-        Species image browser
-        Simple and Advanced modes
-        Coloring-book PDF export
+        App entry point and gallery implementation
       pages
+        0_Image Gallery.py
         1_Gavilea_Color_Comparison.py
         2_Deep_Tuning.py
           Detailed per-observation analysis
+        3_Methods and Transformations.py
+          Collaborative methods documentation draft
+        4_Palette Study.py
+        5_Image Credits and Licensing.py
       image.py
         ImageSample
         Load and transform images
@@ -113,6 +149,11 @@ mindmap
       Images and palettes
       Color bars for all observations
       Optional RGB filter
+    Methods and transformations
+      Image preparation
+      Color analysis and filtering
+      Edge detection
+      Collaborative editorial draft
     ImageSample API
       Load RGB image
       Resize and grayscale
@@ -124,6 +165,8 @@ mindmap
 
 Place image files in subfolders named for their species. The gallery reads
 supported image files directly from each immediate subfolder:
+
+Images are being 
 
 ```text
 images/

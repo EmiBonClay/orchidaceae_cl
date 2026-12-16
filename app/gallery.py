@@ -19,6 +19,11 @@ if str(root_dir) not in sys.path:
   sys.path.insert(0, str(root_dir))
 
 from app import ImageSample
+from app.ui import (
+    apply_app_styles,
+    observation_credit_text,
+    render_image_credit,
+)
 from app.methods import (
     COLOR_ANALYSIS_MAX_SIDE,
     THUMBNAIL_MAX_SIDE,
@@ -558,6 +563,8 @@ def create_coloring_book_pdf(
         pdf_canvas.drawRightString(
             page_width - margin, 25, "ID: {}".format(filename)
         )
+        pdf_canvas.setFont("Helvetica", 6)
+        pdf_canvas.drawString(margin, 11, observation_credit_text(path))
         pdf_canvas.showPage()
 
     pdf_canvas.save()
@@ -628,6 +635,7 @@ def create_palette_wall(
 
 def main() -> None:
     st.set_page_config(page_title="Orchidaceae Chile image gallery", layout="wide")
+    apply_app_styles()
     st.title("Orchidaceae Chile image gallery")
     st.caption("Browse the local image collection by species.")
 
@@ -937,6 +945,7 @@ def main() -> None:
                         ),
                         width=200,
                     )
+                    render_image_credit(path)
                     if st.checkbox(
                         "Include {}".format(filename),
                         value=True,
@@ -1080,6 +1089,7 @@ def main() -> None:
                     caption="{} | {}".format(label, filename),
                     width="stretch",
                 )
+                render_image_credit(path)
                 if rgb_mask_enabled:
                     rgb_preview = load_coloring_book_preview(path, label)
                     masked_preview, _ = apply_rgb_filter(rgb_preview, rgb_ranges)
@@ -1163,4 +1173,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from app.home import main as render_home
+
+    render_home()

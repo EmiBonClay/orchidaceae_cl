@@ -3,6 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from app.ui import apply_app_styles, render_image_credit
 from app.gallery import (
     IMAGE_ROOT,
     create_palette_composition,
@@ -16,6 +17,7 @@ from app.gallery import (
 
 
 st.set_page_config(page_title="Gavilea color comparison", layout="wide")
+apply_app_styles()
 st.title("Gavilea color comparison")
 st.caption("Compare K-means color palettes across Gavilea observations.")
 
@@ -190,6 +192,10 @@ if display_mode == "Color bars only (all observations)":
             "its share of image pixels.".format(color_clusters),
             width="stretch",
         )
+        with st.expander("Observation credits and license metadata"):
+            for species, path in grouped_observations:
+                st.markdown("**{}**".format(Path(path).name))
+                render_image_credit(path)
 else:
     page_count = math.ceil(len(observations) / page_size)
     page = min(
@@ -246,6 +252,7 @@ else:
                     ),
                     width="stretch",
                 )
+                render_image_credit(path)
                 st.image(
                     create_palette_composition(colors, percentages),
                     caption="Palette composition by pixel share",
