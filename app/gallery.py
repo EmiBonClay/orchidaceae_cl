@@ -339,6 +339,16 @@ def load_dog_edges(path: str, label: str, threshold: int):
 
 
 @st.cache_data(max_entries=48, show_spinner=False)
+def load_log_edges(path: str, label: str, sigma: float, threshold: int):
+    """Load and cache the Laplacian of Gaussian map for a thumbnail."""
+    image = make_thumbnail(ImageSample.load(path, label=label))
+    return fit_square_canvas(
+        image.laplacian_of_gaussian(sigma=sigma, threshold=threshold).pixels,
+        background=255,
+    )
+
+
+@st.cache_data(max_entries=48, show_spinner=False)
 def load_filtered_gallery_image(
     path: str,
     label: str,
@@ -692,6 +702,8 @@ def main() -> None:
         )
         edge_method = HSV_CANNY_EDGE_METHOD
         dog_threshold = 8
+        log_sigma = 2.0
+        log_threshold = 2
         color_zone_method = "Standard K-means"
         color_clusters = 6
         edge_overlay_method = "None"
@@ -707,6 +719,7 @@ def main() -> None:
                         "Canny",
                         HSV_CANNY_EDGE_METHOD,
                         "Difference of Gaussians (DoG)",
+                        "Laplacian of Gaussian (LoG)",
                         "Compare both",
                     ],
                     index=2,
@@ -721,6 +734,7 @@ def main() -> None:
                     "Difference of Gaussians (DoG)",
                     "Compare both",
                 )
+                show_log_edges = edge_method == "Laplacian of Gaussian (LoG)"
                 if show_canny_edges:
                     lower_threshold, upper_threshold = st.slider(
                         "Canny thresholds",
@@ -739,6 +753,24 @@ def main() -> None:
                         help="Higher thresholds remove weaker Difference of Gaussians edges.",
                         key="gallery_dog_threshold",
                     )
+                if show_log_edges:
+                    log_sigma = st.slider(
+                        "LoG sigma",
+                        min_value=0.5,
+                        max_value=4.0,
+                        value=2.0,
+                        step=0.5,
+                        help="Larger sigma blurs more and keeps only broader edges.",
+                        key="gallery_log_sigma",
+                    )
+                    log_threshold = st.slider(
+                        "LoG threshold",
+                        min_value=0,
+                        max_value=16,
+                        value=2,
+                        help="Higher thresholds remove weaker Laplacian of Gaussian edges.",
+                        key="gallery_log_threshold",
+                    )
         else:
             show_canny_edges = edge_method in (
                 "Canny",
@@ -749,6 +781,7 @@ def main() -> None:
                 "Difference of Gaussians (DoG)",
                 "Compare both",
             )
+            show_log_edges = False
         if mode == "Advanced":
             with st.expander("🟨 Color clusters & zones", expanded=False):
                 color_zone_method = st.selectbox(
@@ -772,7 +805,7 @@ def main() -> None:
                 )
                 edge_overlay_method = st.selectbox(
                     "Edges on color zones",
-                    ["None", "Canny", "DoG", "Both"],
+                    ["None", "Canny", "DoG", "LoG", "Both"],
                     key="gallery_zone_edge_overlay",
                 )
                 overlay_edges_on_zones = st.checkbox(
@@ -1084,6 +1117,11 @@ def main() -> None:
                     if show_dog_edges
                     else None
                 )
+                log_edges = (
+                    load_log_edges(path, label, log_sigma, log_threshold)
+                    if show_log_edges
+                    else None
+                )
                 st.image(
                     thumbnail,
                     caption="{} | {}".format(label, filename),
@@ -1108,6 +1146,8 @@ def main() -> None:
                     selected_edge_maps.append(canny_edges)
                 if edge_overlay_method in ("DoG", "Both") and show_dog_edges:
                     selected_edge_maps.append(dog_edges)
+                if edge_overlay_method == "LoG" and show_log_edges:
+                    selected_edge_maps.append(log_edges)
                 if overlay_edges_on_zones and selected_edge_maps:
                     combined_edges = np.minimum.reduce(selected_edge_maps)
                     st.image(
@@ -1140,6 +1180,12 @@ def main() -> None:
                     st.image(
                         overlay_dog_edges_on_colors(quantized, dog_edges),
                         caption="DoG edges on K-means colors",
+                        width="stretch",
+                    )
+                elif show_log_edges:
+                    st.image(
+                        overlay_dog_edges_on_colors(quantized, log_edges),
+                        caption="LoG edges on K-means colors",
                         width="stretch",
                     )
                 color_details = " | ".join(

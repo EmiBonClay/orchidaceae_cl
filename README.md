@@ -40,7 +40,9 @@ Choose a mode in the sidebar:
 - **Simple** keeps the standard six-color K-means rendering and uses **Canny on
   HSV flower filter + histogram equalization**, default thresholds **11–69**.
 - **Advanced** groups edge detection, color clusters and zones, and RGB/HSV
-  masking in separate controls. It includes an option to overlay selected edges
+  masking in separate controls. Edge detection offers Canny, Difference of
+  Gaussians (DoG), and Laplacian of Gaussian (LoG, with sigma and threshold
+  controls). It includes an option to overlay selected edges
   on color zones and preview RGB channel masks.
 
 The **Review matching images** section shows original images only, so image
@@ -53,7 +55,7 @@ to open its detailed analysis.
 
 The **Deep tuning** page analyzes one observation at a time. Compare its
 original image, adjustable K-means color zones and dominant colors, Canny and
-Difference of Gaussians edges, and RGB segmentation mask. RGB masking supports
+Difference of Gaussians and Laplacian of Gaussian edges, and RGB segmentation mask. RGB masking supports
 per-channel ranges and additive/subtractive channel adjustments. The page also
 plots separate and combined RGB histograms and a six-axis radial color-share
 chart (Yellow, Red, Magenta, Blue, Cyan, Green).
@@ -208,6 +210,7 @@ colors, percentages = image.dominant_colors(clusters=6)
 quantized = image.quantize_colors(clusters=6)
 edges = image.canny_edges(lower_threshold=50, upper_threshold=150)
 dog_edges = image.difference_of_gaussians(threshold=8)
+log_edges = image.laplacian_of_gaussian(sigma=2.0, threshold=2)
 ```
 
 Images use RGB `uint8` pixels. Transformations return new image objects and
@@ -217,7 +220,10 @@ ordered by their share of image pixels, alongside those shares as percentages.
 `quantize_colors()` maps each pixel to its nearest cluster center.
 `canny_edges()` returns a light-background grayscale image with dark detected
 edges. `difference_of_gaussians()` returns an inverted thresholded map made by
-subtracting two Gaussian-blurred grayscale images.
+subtracting two Gaussian-blurred grayscale images. `laplacian_of_gaussian()`
+returns an inverted map of zero crossings of the Laplacian of a Gaussian-blurred
+grayscale image, keeping crossings whose response changes by at least the
+threshold.
 
 ## ✅ Run the tests
 

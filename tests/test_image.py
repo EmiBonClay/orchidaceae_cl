@@ -123,6 +123,43 @@ class ImageSampleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.image.difference_of_gaussians(threshold=256)
 
+    def test_laplacian_of_gaussian_returns_binary_edges_near_the_boundary(self):
+        pixels = np.zeros((32, 32, 3), dtype=np.uint8)
+        pixels[8:24, 8:24] = 255
+        image = ImageSample(pixels, label="Gavilea")
+
+        edges = image.laplacian_of_gaussian()
+
+        self.assertEqual(edges.shape, (32, 32))
+        self.assertEqual(edges.label, "Gavilea")
+        self.assertEqual(int(edges.pixels[0, 0]), 255)
+        self.assertEqual(int(edges.pixels[16, 16]), 255)
+        self.assertTrue(set(np.unique(edges.pixels)).issubset({0, 255}))
+        edge_rows, edge_columns = np.nonzero(edges.pixels == 0)
+        self.assertGreater(edge_rows.size, 0)
+        self.assertTrue(np.all((edge_rows >= 6) & (edge_rows <= 25)))
+        self.assertTrue(np.all((edge_columns >= 6) & (edge_columns <= 25)))
+
+    def test_laplacian_of_gaussian_threshold_removes_weak_edges(self):
+        pixels = np.zeros((32, 32, 3), dtype=np.uint8)
+        pixels[:, 16:] = 12
+        image = ImageSample(pixels)
+
+        self.assertGreater(
+            np.count_nonzero(image.laplacian_of_gaussian(threshold=0).pixels == 0),
+            0,
+        )
+        self.assertEqual(
+            np.count_nonzero(image.laplacian_of_gaussian(threshold=64).pixels == 0),
+            0,
+        )
+
+    def test_laplacian_of_gaussian_rejects_invalid_parameters(self):
+        with self.assertRaises(ValueError):
+            self.image.laplacian_of_gaussian(sigma=0)
+        with self.assertRaises(ValueError):
+            self.image.laplacian_of_gaussian(threshold=256)
+
     def test_invalid_images_and_crop_boxes_are_rejected(self):
         with self.assertRaises(ValueError):
             ImageSample(np.zeros((2, 3, 2), dtype=np.uint8))

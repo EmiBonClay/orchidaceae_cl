@@ -250,6 +250,63 @@ class ImageSample:
             source=self.source,
         )
 
+    def laplacian_of_gaussian(
+        self,
+        sigma: float = 2.0,
+        threshold: int = 2,
+    ) -> "ImageSample":
+        """Return a light-background map with dark Laplacian of Gaussian edges.
+
+        Edges are the zero crossings of the Laplacian of the Gaussian-blurred
+        grayscale image whose response changes by at least ``threshold``.
+        """
+        if (
+            not isinstance(sigma, Real)
+            or isinstance(sigma, bool)
+            or not math.isfinite(float(sigma))
+            or sigma <= 0
+        ):
+            raise ValueError("sigma must be a positive finite number")
+        if (
+            not isinstance(threshold, Integral)
+            or isinstance(threshold, bool)
+            or not 0 <= threshold <= 255
+        ):
+            raise ValueError("threshold must be an integer from 0 to 255")
+
+        grayscale = self.grayscale()._pixels.astype(np.float32)
+        blurred = cv2.GaussianBlur(grayscale, (0, 0), sigmaX=float(sigma))
+        response = cv2.Laplacian(blurred, cv2.CV_32F)
+
+        edges = np.zeros(response.shape, dtype=bool)
+        for first, second, first_edges, second_edges in (
+            (
+                response[:, :-1],
+                response[:, 1:],
+                edges[:, :-1],
+                edges[:, 1:],
+            ),
+            (
+                response[:-1, :],
+                response[1:, :],
+                edges[:-1, :],
+                edges[1:, :],
+            ),
+        ):
+            crossing = (first * second < 0) & (
+                np.abs(first - second) >= threshold
+            )
+            first_is_closer = np.abs(first) <= np.abs(second)
+            first_edges |= crossing & first_is_closer
+            second_edges |= crossing & ~first_is_closer
+
+        inverted_edges = np.where(edges, 0, 255).astype(np.uint8)
+        return ImageSample(
+            inverted_edges,
+            label=self.label,
+            source=self.source,
+        )
+
     def crop(self, box: Tuple[int, int, int, int]) -> "ImageSample":
         """Return a cropped copy for the (left, top, right, bottom) box."""
         if len(box) != 4 or any(not isinstance(value, Integral) for value in box):

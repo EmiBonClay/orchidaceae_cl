@@ -69,12 +69,15 @@ with transform_tab:
     st.markdown("**Draft prompts**")
 
 with edge_tab:
-    st.markdown("### Canny and Difference of Gaussians")
+    st.markdown("### Canny, Difference of Gaussians, and Laplacian of Gaussian")
     st.write(
-        "The app offers Canny edges from a blurred grayscale image and "
+        "The app offers Canny edges from a blurred grayscale image, "
         "Difference of Gaussians (DoG) edges from two differently blurred "
-        "versions. Edge maps can be inspected separately or overlaid on "
-        "color zones."
+        "versions, and Laplacian of Gaussian (LoG) edges. LoG blurs the "
+        "grayscale image, applies the Laplacian (second derivative), and "
+        "marks zero crossings of the response whose change meets a threshold; "
+        "sigma controls the blur scale. Edge maps can be inspected separately "
+        "or overlaid on color zones."
     )
     st.markdown("**Draft prompts**")
 

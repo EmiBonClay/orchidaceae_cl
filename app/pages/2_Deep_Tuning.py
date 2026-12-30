@@ -253,6 +253,21 @@ with st.sidebar:
             value=8,
             key="deep_tuning_dog_threshold",
         )
+        log_sigma = st.slider(
+            "LoG sigma",
+            min_value=0.5,
+            max_value=4.0,
+            value=2.0,
+            step=0.5,
+            key="deep_tuning_log_sigma",
+        )
+        log_threshold = st.slider(
+            "LoG threshold",
+            min_value=0,
+            max_value=16,
+            value=2,
+            key="deep_tuning_log_threshold",
+        )
     with st.expander("🟨 Color clusters & zones", expanded=True):
         zone_method = st.selectbox(
             "Color-zone method",
@@ -274,7 +289,7 @@ with st.sidebar:
         )
         edge_overlay_method = st.selectbox(
             "Edges on color zones",
-            ["None", "Canny", "DoG", "Both"],
+            ["None", "Canny", "DoG", "LoG", "Both"],
             key="deep_tuning_zone_edge_overlay",
         )
         attenuation_percent = 12
@@ -445,6 +460,9 @@ try:
     dog_edges = ImageSample(original_pixels).difference_of_gaussians(
         threshold=dog_threshold
     ).pixels
+    log_edges = ImageSample(original_pixels).laplacian_of_gaussian(
+        sigma=log_sigma, threshold=log_threshold
+    ).pixels
 except ValueError as error:
     st.error("Could not analyze this observation: {}".format(error))
     st.stop()
@@ -454,6 +472,8 @@ if edge_overlay_method in ("Canny", "Both"):
     edge_maps.append(canny_edges)
 if edge_overlay_method in ("DoG", "Both"):
     edge_maps.append(dog_edges)
+if edge_overlay_method == "LoG":
+    edge_maps.append(log_edges)
 zone_display = color_zones
 if edge_maps:
     combined_edges = np.minimum.reduce(edge_maps)
@@ -461,6 +481,7 @@ if edge_maps:
 zone_display = fit_square_canvas(zone_display)
 canny_display = fit_square_canvas(canny_edges, background=255)
 dog_display = fit_square_canvas(dog_edges, background=255)
+log_display = fit_square_canvas(log_edges, background=255)
 mask_display = fit_square_canvas(masked_pixels)
 dominant_color_display = create_palette_composition(
     colors, color_percentages, width=640, height=640
@@ -541,6 +562,11 @@ with columns[1].container(border=True):
     st.subheader("Difference of Gaussians")
     st.image(dog_display, width=640)
 with columns[2].container(border=True):
+    st.subheader("Laplacian of Gaussian")
+    st.image(log_display, width=640)
+
+columns = st.columns(2)
+with columns[0].container(border=True):
     st.subheader("RGB segmentation mask")
     st.image(mask_display, width=640)
     if rgb_mask_enabled:
